@@ -3,7 +3,7 @@ import { parseArgs, runMain } from "citty";
 import type { ArgsDef, CommandDef } from "citty";
 
 import { assertRequiredPositionals, separatePositionals } from "./commands/argv";
-import { type ResolveOptions, resolveOutputFormat } from "./commands/context";
+import { resolveOutputFormat } from "./commands/context";
 import { formatFlags } from "./commands/flags";
 import type { Format } from "./output/types";
 import { hoistGlobalFlags } from "./commands/global-flags";
@@ -23,8 +23,6 @@ import { installInterruptHandler } from "./runtime/interrupt";
 const HELP_FLAGS: ReadonlySet<string> = new Set(["--help", "-h"]);
 const JSON_HELP_FLAG = "--json";
 const OUTPUT_FORMAT_FLAGS = ["json", "format"] as const;
-
-const EXPLICIT_JSON_ONLY: ResolveOptions = { isTty: true };
 
 async function run(): Promise<void> {
   installInterruptHandler((code) => process.exit(code));
@@ -52,7 +50,7 @@ async function run(): Promise<void> {
     const unknown = await findUnknownCommand(main, rawArgs);
     if (unknown !== null) {
       const error = new CodedConfigError("usage.unknown-command", `unknown command: ${unknown}`);
-      reportError(error, reportFormat(rawArgs, formatFlags, EXPLICIT_JSON_ONLY));
+      reportError(error, reportFormat(rawArgs, formatFlags));
       return;
     }
     if (await refusedLeafArgv(rawArgs)) {
@@ -80,11 +78,7 @@ async function refusedLeafArgv(rawArgs: readonly string[]): Promise<boolean> {
 // Parsed against the output flags alone: citty's parse of the whole definition throws on the very
 // positional that is missing. A `--format` value the command would itself refuse leaves the argv
 // error in plain text.
-function reportFormat(
-  leafArgs: readonly string[],
-  argsDef: ArgsDef,
-  options: ResolveOptions = {},
-): Format | undefined {
+function reportFormat(leafArgs: readonly string[], argsDef: ArgsDef): Format | undefined {
   const outputFlags = Object.fromEntries(
     OUTPUT_FORMAT_FLAGS.flatMap((key) => {
       const def = argsDef[key];
@@ -95,7 +89,7 @@ function reportFormat(
   const format = parsed["format"];
   const json = parsed["json"] === true;
   try {
-    return resolveOutputFormat(typeof format === "string" ? { json, format } : { json }, options);
+    return resolveOutputFormat(typeof format === "string" ? { json, format } : { json });
   } catch {
     return undefined;
   }
