@@ -2,6 +2,11 @@
 
 Notable changes to `@metabase/client`.
 
+## 0.12.0
+
+- `NetworkError` carries a `kind`, a `NetworkErrorKind` exported from `@metabase/client` and `@metabase/client/errors`: `tls` for a connection the client refused to trust or could not negotiate, `unreachable` for every other transport failure. The error's message is unchanged.
+- Breaking: the `NetworkError` constructor takes `kind` as its second argument, `new NetworkError(message, kind, developerDetail)`, so code that constructs one, such as a test double, passes it.
+
 ## 0.11.0
 
 - Breaking: `metadataSync.request`, `metadataSync.changes` and `metadataSync.apply` speak format version 2 of the metadata copy, and the `metadataSync` feature holds from Metabase 67. Metabase 66 has the routes in version 1, which the client does not read: `metadataSync.request` refuses it before the request, with a `CapabilityError`. `metadataSync.apply` sends the answer, and Metabase 66 refuses it with a 422, which arrives as an `HttpError`.

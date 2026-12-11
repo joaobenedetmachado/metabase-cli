@@ -53,6 +53,7 @@ export type {
   ErrorCategory,
   HttpTimeoutDetail,
   NetworkErrorDetail,
+  NetworkErrorKind,
   PartialWriteAnswer,
   PartialWriteDetail,
   PartialWriteReported,
