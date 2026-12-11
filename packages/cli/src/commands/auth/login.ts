@@ -79,7 +79,7 @@ const loginView: ResourceView<LoginResultJson> = {
 export default defineMetabaseCommand({
   meta: { name: "login", description: "Log in to a Metabase instance for a profile" },
   details:
-    "Interactive login offers browser OAuth (recommended; Metabase v63+) or an API key — older servers fall back to the API key prompt automatically. Browser login opens Metabase, you sign in (password or SSO) and approve, and the CLI stores a refreshing access token. For CI/non-interactive use, supply an API key via --api-key (`--api-key -` reads it from stdin), piped stdin, or $MB_API_KEY (first non-empty wins); any of these skips the browser flow, even on a TTY. The URL comes from --url or $MB_URL, prompted when stdin is a TTY. The remote-sync worktree from --worktree or $MB_WORKTREE_ID is stored on the profile, and every command connecting through it works there; a login naming none stores none. The credential goes to the OS keychain; without one, a terminal login asks before writing it in plaintext to the profiles file and a non-terminal login fails unless $MB_CLI_DISABLE_KEYRING=1 allows the plaintext file.",
+    "Interactive login offers browser OAuth (recommended; Metabase v63+) or an API key — older servers fall back to the API key prompt automatically. Browser login opens Metabase, you sign in (password or SSO) and approve, and the CLI stores a refreshing access token. For CI/non-interactive use, supply an API key via --api-key (`--api-key -` reads it from stdin), piped stdin, or $MB_API_KEY (first non-empty wins); any of these skips the browser flow, even on a TTY. The URL comes from --url or $MB_URL, prompted when stdin is a TTY. The remote-sync worktree from --worktree or $MB_WORKTREE_ID is stored on the profile, and every command connecting through it works there; a login naming none stores none. The credential goes to the OS keychain; without one, a terminal login asks before writing it in plaintext to the profiles file and a non-terminal login fails unless $MB_CLI_DISABLE_KEYRING=1 allows the plaintext file. A profile already stored in the plaintext file is re-saved there without a question.",
   requires: ["user.current"],
   args: {
     ...outputFlags,
@@ -321,8 +321,17 @@ async function revokeUnsavedOAuthCredential(url: string, credential: Credential)
   }
 }
 
-// Cancelling the question is a no, so the minted OAuth tokens are revoked either way.
-async function consentToPlaintext({ reason, path }: KeyringUnavailable): Promise<boolean> {
+// A profile already in the plaintext file was stored there with the user's agreement, so it is
+// re-saved there without asking. Cancelling the question is a no, so the minted OAuth tokens are
+// revoked either way.
+async function consentToPlaintext({
+  reason,
+  path,
+  fileBacked,
+}: KeyringUnavailable): Promise<boolean> {
+  if (fileBacked) {
+    return true;
+  }
   if (!process.stdin.isTTY) {
     throw new ConfigError(
       `the OS keychain is unavailable (${reason}); the profile was not saved or updated. Set ${ENV_DISABLE_KEYRING}=1 to store the credential in plaintext at ${path}, or skip login and pass the key through ${ENV_API_KEY}`,
