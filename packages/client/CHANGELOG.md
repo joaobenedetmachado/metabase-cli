@@ -2,6 +2,10 @@
 
 Notable changes to `@metabase/client`.
 
+## 0.14.0
+
+- `PollOptions.onPoll` is shown every poll of a wait, the last one included, as a `PollProgress`: the polled `value` and the `elapsedMs` since the wait started. What it throws ends the wait with that error. `PollOptions` and `PollSchedule` take the polled type as a parameter, `unknown` when it is left out. `gitSync.import`, `gitSync.export`, `gitSync.stash` and `gitSync.waitForTask` show it the current `SyncTask` or `null`, `transform.run` the `TransformRun`, and not the `Transform` its `syncTarget` wait polls after the run, and `database.syncSchema` the `Database`. `checkSchedule` and `startDeadline` take the schedule of any `PollOptions`.
+
 ## 0.13.0
 
 - `dataTest` replaces `transformTest`, which is gone. `dataTest.list`, `get`, `create`, `update`, `delete` and `run` take the test's type first (`transform`, `card`, `segment`, `measure` or `action`) and reach that type's own routes, so `transformTest.get(id)` is `dataTest.get("transform", id)`. `create` takes the id of the entity tested and a `DataTestDefinition`, which names no `<type>_id`; an action test's definition also carries `parameters`. A type the server lacks is explained by its feature: `cardTests`, `segmentTests`, `measureTests` or `actionTests`, each from Metabase 66.
