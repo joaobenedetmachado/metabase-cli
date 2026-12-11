@@ -10,6 +10,7 @@ import type {
   CheckOutcome,
   CiStage,
   CiWarning,
+  StageSkip,
   StageStop,
 } from "../../core/ci-events";
 import {
@@ -17,6 +18,7 @@ import {
   type TransformRequest,
   type UnitFailure,
   connectStop,
+  instanceListStop,
   INVALID_ENTITY_ID,
   lookupStop,
   NO_TESTS_ON_INSTANCE,
@@ -143,15 +145,15 @@ async function attempt<T>(
   }
 }
 
-interface Stopped {
+interface Stopped<S> {
   kind: "stopped";
-  stop: StageStop;
+  stop: S;
 }
 
-async function stageStep<T>(
+async function stageStep<T, S extends StageStop | StageSkip>(
   call: () => Promise<T>,
-  toStop: (error: unknown) => StageStop | null,
-): Promise<Settled<T> | Stopped> {
+  toStop: (error: unknown) => S | null,
+): Promise<Settled<T> | Stopped<S>> {
   try {
     return { kind: "settled", value: await call() };
   } catch (error) {
@@ -165,7 +167,7 @@ async function stageStep<T>(
 
 const TESTS_NOT_RUN = "the transform tests did not run";
 
-function connectStep<P>(connect: () => Promise<P>): Promise<Settled<P> | Stopped> {
+function connectStep<P>(connect: () => Promise<P>): Promise<Settled<P> | Stopped<StageStop>> {
   return stageStep(connect, (error) => connectStop(error, TESTS_NOT_RUN));
 }
 
@@ -322,7 +324,8 @@ function transformNamesUnavailable(failure: CiRefusal): CiWarning {
 }
 
 // Every transform test on the instance that the credential can read; the list leaves out the rest.
-// A failure of the test list ends the stage. The transform list only names the checks, so a
+// A failure of the test list ends the stage, or skips it on a server without transform testing.
+// The transform list only names the checks, so a
 // failure of it that the test runs would not repeat costs the names alone: every test still runs,
 // and each check carries a warning.
 export function instanceUnitStage(connect: () => Promise<InstanceUnitPort>): CiStage {
@@ -334,7 +337,7 @@ export function instanceUnitStage(connect: () => Promise<InstanceUnitPort>): CiS
         return connected.stop;
       }
       const port = connected.value;
-      const tests = await stageStep(() => port.listAllTests(), lookupStop);
+      const tests = await stageStep(() => port.listAllTests(), instanceListStop);
       if (tests.kind === "stopped") {
         return tests.stop;
       }

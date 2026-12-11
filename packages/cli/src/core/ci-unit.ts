@@ -7,7 +7,7 @@ import { NetworkError, ResponseShapeError, TimeoutError } from "@metabase/client
 import { HttpError, isHttpNotFound } from "@metabase/client/http/errors";
 import { CapabilityError } from "@metabase/client/version/capability-error";
 
-import type { StageStop, Verdict } from "./ci-events";
+import type { StageSkip, StageStop, Verdict } from "./ci-events";
 import { NotAuthenticatedError } from "./config";
 
 type TestVerdict = TransformTestRunResult["status"];
@@ -122,6 +122,15 @@ function requestFailure(error: unknown): RequestFailure | null {
   return null;
 }
 
+// The server, not the CI setup, lacks the endpoint, whether its version says so or it answers that
+// the route does not exist.
+export function serverLacksEndpoint(error: unknown): error is CapabilityError | HttpError {
+  if (error instanceof CapabilityError) {
+    return true;
+  }
+  return error instanceof HttpError && error.kind === "route-missing";
+}
+
 // Failures every later request would repeat: a credential Metabase rejects, or a server without
 // transform testing.
 function sessionStop(error: unknown): StageStop | null {
@@ -143,6 +152,18 @@ export function lookupStop(error: unknown): StageStop | null {
   }
   const failure = requestFailure(error);
   return failure === null ? null : { code: failure.error_code, message: failure.message };
+}
+
+const UNIT_UNSUPPORTED = "ci.unit-unsupported";
+
+// Checking a whole instance, a server without transform testing has no test to run, so the stage
+// is skipped, as lint is on a server without its report. A branch's tests stop the stage instead:
+// they are tests the change asks to run.
+export function instanceListStop(error: unknown): StageStop | StageSkip | null {
+  if (serverLacksEndpoint(error)) {
+    return { skipped: { code: UNIT_UNSUPPORTED, message: error.message } };
+  }
+  return lookupStop(error);
 }
 
 // With no credential, the stage stops before its first request, so the job still ends with
