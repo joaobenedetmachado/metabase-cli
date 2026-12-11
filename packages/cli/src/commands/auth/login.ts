@@ -3,15 +3,21 @@ import { z } from "zod";
 import type { Credential } from "@metabase/client/auth/credential";
 import { oauthLogin } from "@metabase/client/auth/oauth-login";
 import { revokeOAuthCredential } from "@metabase/client/auth/oauth-session";
-import { ConfigError, errorMessage, NetworkError, TimeoutError } from "@metabase/client/errors";
+import {
+  AbortError,
+  ConfigError,
+  errorMessage,
+  NetworkError,
+  TimeoutError,
+} from "@metabase/client/errors";
 import { tryDiscoverMetadata, type OAuthServerMetadata } from "@metabase/client/http/oauth";
 import { normalizeUrl } from "@metabase/client/url";
 
 import {
   consumeKeychainResidualWarning,
-  consumeKeyringDowngradeWarning,
   type CredentialLocation,
   DEFAULT_PROFILE,
+  type KeyringUnavailable,
   keyringFallbackWarning,
   writeOAuthProfile,
   writeProbeFailure,
@@ -21,11 +27,12 @@ import {
 } from "../../core/auth/storage";
 import { verifyAndProbe, type VerifyFailure, type VerifyWhich } from "../../core/auth/verify";
 import { chosenWorktree, explicitProfileName, readEnvCredentials } from "../../core/config";
+import { ENV_API_KEY, ENV_DISABLE_KEYRING } from "../../core/env";
 import { ProbedUser } from "../../core/auth/profile-record";
 import { ServerSummary, summarizeServer } from "../../core/auth/server-summary";
 import { OAUTH_CLIENT_NAME, USER_AGENT } from "../../core/user-agent";
 import { warn } from "../../output/notice";
-import { promptPassword, promptSelect, promptText } from "../../output/prompt";
+import { promptConfirm, promptPassword, promptSelect, promptText } from "../../output/prompt";
 import { renderSummary } from "../../output/render";
 import { EMPTY_CELL } from "../../output/table";
 import type { ResourceView } from "../../output/view";
@@ -105,7 +112,9 @@ export default defineMetabaseCommand({
       (write: PersistCredential): PersistCredential =>
       async () => {
         const location = await write();
-        await writeProfileWorktree(profileName, storedWorktree);
+        if (location.backend !== "unsaved") {
+          await writeProfileWorktree(profileName, storedWorktree);
+        }
         return location;
       };
 
@@ -125,7 +134,7 @@ export default defineMetabaseCommand({
         { kind: "apiKey", apiKey },
         args["skip-verify"],
         ctx,
-        persisting(() => writeProfile({ url, apiKey }, profileName)),
+        persisting(() => writeProfile({ url, apiKey }, profileName, consentToPlaintext)),
       );
       return;
     }
@@ -147,7 +156,9 @@ export default defineMetabaseCommand({
         { kind: "apiKey", apiKey: promptedKey },
         args["skip-verify"],
         ctx,
-        persisting(() => writeProfile({ url, apiKey: promptedKey }, profileName)),
+        persisting(() =>
+          writeProfile({ url, apiKey: promptedKey }, profileName, consentToPlaintext),
+        ),
       );
       return;
     }
@@ -168,7 +179,7 @@ export default defineMetabaseCommand({
       credential,
       args["skip-verify"],
       ctx,
-      persisting(() => writeOAuthProfile(url, credential, profileName)),
+      persisting(() => writeOAuthProfile(url, credential, profileName, consentToPlaintext)),
     );
   },
 });
@@ -253,7 +264,7 @@ async function completeLogin(
   persist: PersistCredential,
 ): Promise<void> {
   if (skipVerify) {
-    await persistWithWarning(persist);
+    await persistWithWarning(persist, profileName, url, credential);
     renderSummary(
       { profile: profileName, url, authenticated: false, user: null, ...summarizeServer(null) },
       loginView,
@@ -270,7 +281,7 @@ async function completeLogin(
     throw new ConfigError(formatVerifyFailureMessage(profileName, result));
   }
 
-  await persistWithWarning(persist);
+  await persistWithWarning(persist, profileName, url, credential);
   await writeProbeResult(profileName, { user: result.user, server: result.server });
 
   const who = renderUserName(result.user);
@@ -291,9 +302,9 @@ async function completeLogin(
   );
 }
 
-// The browser consent already minted live tokens; failing verify means they will never be saved,
-// so release the grant server-side rather than leaving it registered with no holder. Best-effort,
-// mirroring logout — the verify failure is what the user needs to see.
+// The browser consent already minted live tokens; a failed verify or a declined plaintext store
+// means they will never be saved, so release the grant server-side rather than leaving it
+// registered with no holder. Best-effort, mirroring logout — the failure is what the user needs to see.
 async function revokeUnsavedOAuthCredential(url: string, credential: Credential): Promise<void> {
   if (credential.kind !== "oauth") {
     return;
@@ -310,8 +321,37 @@ async function revokeUnsavedOAuthCredential(url: string, credential: Credential)
   }
 }
 
-async function persistWithWarning(persist: PersistCredential): Promise<void> {
+// Cancelling the question is a no, so the minted OAuth tokens are revoked either way.
+async function consentToPlaintext({ reason, path }: KeyringUnavailable): Promise<boolean> {
+  if (!process.stdin.isTTY) {
+    throw new ConfigError(
+      `the OS keychain is unavailable (${reason}); the profile was not saved or updated. Set ${ENV_DISABLE_KEYRING}=1 to store the credential in plaintext at ${path}, or skip login and pass the key through ${ENV_API_KEY}`,
+    );
+  }
+  try {
+    return await promptConfirm({
+      message: `The OS keychain is unavailable (${reason}). Store the credential in plaintext at ${path}?`,
+      initialValue: false,
+    });
+  } catch (error) {
+    if (error instanceof AbortError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+async function persistWithWarning(
+  persist: PersistCredential,
+  profileName: string,
+  url: string,
+  credential: Credential,
+): Promise<void> {
   const location = await persist();
+  if (location.backend === "unsaved") {
+    await revokeUnsavedOAuthCredential(url, credential);
+    throw new AbortError(`login cancelled; profile "${profileName}" was not saved or updated`);
+  }
   if (location.backend === "file") {
     warn(keyringFallbackWarning(location));
   }
@@ -319,9 +359,6 @@ async function persistWithWarning(persist: PersistCredential): Promise<void> {
   if (residual !== null) {
     warn(residual);
   }
-  // The location warning above already covers an at-login plaintext fallback; discard the pending
-  // downgrade notice so the command shell doesn't print the same thing a second time.
-  consumeKeyringDowngradeWarning();
 }
 
 function announceAuthorizeUrl(url: string, opened: boolean): void {
