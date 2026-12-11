@@ -1,14 +1,11 @@
 import { AbortError, toMetabaseError } from "@metabase/client/errors";
 import type { ErrorCategory, MetabaseError } from "@metabase/client/errors";
-import {
-  CapabilityError,
-  type RequirementFailure,
-} from "@metabase/client/version/capability-error";
+import { CapabilityError } from "@metabase/client/version/capability-error";
 
 import { errorCodeFor } from "../core/error-code";
 import { ProfileRefreshedError } from "../core/profile-refreshed-error";
 import { consumeLegacyEnvWarnings, ENV_VERBOSE, readEnv } from "../core/env";
-import type { ErrorCode } from "../runtime/coded-config-error";
+import { CodedConfigError, type ErrorCode } from "../runtime/coded-config-error";
 import { PREFLIGHT_SKIP_REMEDY, warn } from "./notice";
 import { isPromptCancel } from "./prompt";
 import { serializeJson } from "./render";
@@ -22,8 +19,6 @@ const DOWNGRADE_REMEDY = "Or install an `@metabase/cli` release that targets thi
 // The client reports which server the endpoint is missing from but may not name a command to inspect
 // it with, so the CLI supplies the one that prints the version it just quoted.
 const ROUTE_MISSING_REMEDY = "Run `mb auth list` to see this server's version.";
-
-const ROUTE_MISSING_KIND = "route-missing";
 
 const FAILURE_EXIT_CODE = 1;
 const USAGE_EXIT_CODE = 2;
@@ -64,6 +59,12 @@ interface JsonErrorPayload {
   detail?: unknown;
 }
 
+interface ErrorOutcome {
+  code: ErrorCode;
+  remedies: readonly string[];
+  exitCode: number;
+}
+
 interface JsonErrorEnvelope {
   ok: false;
   error: JsonErrorPayload;
@@ -73,30 +74,17 @@ export function reportError(error: unknown, format?: Format): void {
   const handled = isPromptCancel(error) ? new AbortError() : toMetabaseError(error);
   const verbose = readEnv(ENV_VERBOSE) === "1";
   const exitCode = exitCodeFor(handled.category);
+  const code = errorCodeFor(handled);
+  const remedies = remediesFor(handled, code);
   if (format === "json") {
-    writeJsonError(handled, exitCode, verbose);
+    writeJsonError(handled, { code, remedies, exitCode }, verbose);
   } else {
-    writeTextError(handled, verbose);
+    writeTextError(handled, remedies, verbose);
   }
   for (const message of consumeLegacyEnvWarnings()) {
     warn(message);
   }
   process.exitCode = exitCode;
-}
-
-function isVersionTooOld(detail: unknown): detail is RequirementFailure {
-  return (
-    typeof detail === "object" &&
-    detail !== null &&
-    "reason" in detail &&
-    detail.reason === "version-too-old"
-  );
-}
-
-// `kind` is read off the value because `src/output/` may not import `HttpError`; the only other
-// error carrying the property, `NetworkError`, never takes this value.
-function isRouteMissing(handled: MetabaseError): boolean {
-  return "kind" in handled && handled.kind === ROUTE_MISSING_KIND;
 }
 
 // A refusal the client made before the wire carries no server answer as its cause. One the server
@@ -107,22 +95,31 @@ function isRefusedBeforeSending(handled: MetabaseError): boolean {
 
 // What the CLI adds to a message the client had to phrase without knowing who would print it. Both
 // output formats carry them, so an agent reading `--json` gets the same remediation a human does.
-function remediesFor(handled: MetabaseError): readonly string[] {
+function remediesFor(handled: MetabaseError, code: ErrorCode): readonly string[] {
   // The refresh note says whether to retry; a remedy naming another release would contradict it.
   if (handled instanceof ProfileRefreshedError) {
     return [handled.note];
   }
-  if (isRouteMissing(handled)) {
+  // A coded config error is a command's own account of the failure it hit, such as a login whose
+  // probe failed, so a remedy for that failure met mid-command would point the wrong way.
+  if (handled instanceof CodedConfigError) {
+    return [];
+  }
+  if (code === "server.route-missing") {
     return [ROUTE_MISSING_REMEDY];
   }
-  const downgrade = isVersionTooOld(handled.developerDetail) ? [DOWNGRADE_REMEDY] : [];
+  const downgrade = code === "server.version-too-old" ? [DOWNGRADE_REMEDY] : [];
   const skip = isRefusedBeforeSending(handled) ? [PREFLIGHT_SKIP_REMEDY] : [];
   return [...downgrade, ...skip];
 }
 
-function writeTextError(handled: MetabaseError, verbose: boolean): void {
+function writeTextError(
+  handled: MetabaseError,
+  remedies: readonly string[],
+  verbose: boolean,
+): void {
   process.stderr.write(handled.userMessage + "\n");
-  for (const remedy of remediesFor(handled)) {
+  for (const remedy of remedies) {
     process.stderr.write(remedy + "\n");
   }
   if (handled.developerDetail === null) {
@@ -139,11 +136,11 @@ function stderrPretty(): boolean {
   return process.stderr.isTTY === true;
 }
 
-function writeJsonError(handled: MetabaseError, exitCode: number, verbose: boolean): void {
-  const remedies = remediesFor(handled);
+function writeJsonError(handled: MetabaseError, outcome: ErrorOutcome, verbose: boolean): void {
+  const { code, remedies, exitCode } = outcome;
   const payload: JsonErrorPayload = {
     category: handled.category,
-    code: errorCodeFor(handled),
+    code,
     message: [handled.userMessage, ...remedies].join("\n"),
     remedies,
     exitCode,
