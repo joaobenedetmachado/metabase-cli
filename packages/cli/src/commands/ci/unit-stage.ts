@@ -319,15 +319,14 @@ const TRANSFORM_NAMES_UNAVAILABLE = "transform-names-unavailable";
 function transformNamesUnavailable(failure: CiRefusal): CiWarning {
   return {
     code: TRANSFORM_NAMES_UNAVAILABLE,
-    message: `the transform list failed, so this test is labelled by its transform's id: (${failure.error_code}) ${failure.message}`,
+    message: `the transform list failed, so each test is labelled by its transform's id: (${failure.error_code}) ${failure.message}`,
   };
 }
 
 // Every transform test on the instance that the credential can read; the list leaves out the rest.
 // A failure of the test list ends the stage, or skips it on a server without transform testing.
-// The transform list only names the checks, so a
-// failure of it that the test runs would not repeat costs the names alone: every test still runs,
-// and each check carries a warning.
+// The transform list only names the checks, so a failure of it that the test runs would not repeat
+// costs the names alone: every test still runs, and the first check carries one warning for them all.
 export function instanceUnitStage(connect: () => Promise<InstanceUnitPort>): CiStage {
   return {
     name: "unit",
@@ -352,8 +351,15 @@ export function instanceUnitStage(connect: () => Promise<InstanceUnitPort>): CiS
         return names.stop;
       }
       const warning = transformNamesUnavailable(names.detail);
-      const reportWarned: Report = (check) =>
+      let warned = false;
+      const reportWarned: Report = (check) => {
+        if (warned) {
+          report(check);
+          return;
+        }
+        warned = true;
         report({ ...check, warnings: [...check.warnings, warning] });
+      };
       return runTests(instanceTestsToRun(tests.value, null), port, reportWarned);
     },
   };
