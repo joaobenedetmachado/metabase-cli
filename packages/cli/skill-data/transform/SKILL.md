@@ -194,6 +194,8 @@ mb transform-test delete <id> --yes --profile <n>
 mb transform-test run <id> --profile <n> --json               # exits 1 unless it passes
 ```
 
+To check the whole instance at once, run `mb ci run --all --profile <n> --json`. It needs no git checkout: it lints the instance, then runs every transform test the credential can read, one at a time, writing one JSON event per line with one `check.result` per test, and exits 0 only when every check passes. `mb ci run --base <ref>` instead checks only the transforms a branch changed.
+
 **`inputs`** — one per table the transform reads, each naming a `table` plus either `format: "sql"` with `sql`, or `format: "rows"` with `columns` (each a `name` and a `cast_type`) and `rows`.
 
 **`cast_type` is a `CAST` target, not a column type**, and the two vocabularies differ per warehouse: MySQL casts to `SIGNED` and reports `BIGINT`; ClickHouse takes `Nullable(Int32)` for a column that is `Int64`. So a body is warehouse-specific — don't copy a `database_type` out of a run result into a `cast_type`, and don't expect one body to run everywhere.
