@@ -13,7 +13,7 @@ import {
   runStages,
 } from "../../core/ci-events";
 import { serializeJson } from "../../output/render";
-import { repositoryRoot } from "../../runtime/git";
+import { repositoryRoot, workTreeRoot } from "../../runtime/git";
 import { type JobPlan, planJob } from "./job-plan";
 
 export interface PreparedJob {
@@ -51,6 +51,20 @@ export async function prepareBranchJob(options: BranchJobOptions): Promise<Prepa
     },
     stages: options.stages(plan),
     logRoot,
+  };
+}
+
+interface InstanceJobOptions {
+  repo: string;
+  stages: readonly CiStage[];
+  runLog: boolean;
+}
+
+export async function prepareInstanceJob(options: InstanceJobOptions): Promise<PreparedJob> {
+  return {
+    start: { mode: "all", warnings: [] },
+    stages: options.stages,
+    logRoot: options.runLog ? await workTreeRoot(options.repo) : null,
   };
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { FailedResultError } from "@metabase/client/errors";
+import { ConfigError, FailedResultError } from "@metabase/client/errors";
 
 import { CiEvent } from "../../core/ci-events";
 import { DEFAULT_MAX_ROWS, ciEventLines } from "../../output/ci-run";
@@ -9,9 +9,38 @@ import { interruptSignal } from "../../runtime/interrupt";
 import { connectionFlags, formatFlags, profileFlag } from "../flags";
 import { parseInteger } from "../parse-integer";
 import { defineMetabaseCommand } from "../runtime";
-import { prepareBranchJob, runJob } from "./job";
+import { type PreparedJob, prepareBranchJob, prepareInstanceJob, runJob } from "./job";
 import { lintPort, lintStage } from "./lint-stage";
-import { clientPort, unitStage } from "./unit-stage";
+import { clientPort, instanceUnitStage, unitStage } from "./unit-stage";
+
+const DEFAULT_HEAD = "HEAD";
+
+interface BranchScope {
+  mode: "branch";
+  base: string;
+  head: string;
+}
+
+interface InstanceScope {
+  mode: "all";
+}
+
+type JobScope = BranchScope | InstanceScope;
+
+function jobScope(all: boolean, base: string | undefined, head: string | undefined): JobScope {
+  if (all) {
+    if (base !== undefined || head !== undefined) {
+      throw new ConfigError("--all cannot be combined with --base or --head");
+    }
+    return { mode: "all" };
+  }
+  if (base === undefined) {
+    throw new ConfigError(
+      "pass --base to check the transforms a branch changed, or --all to check the whole instance",
+    );
+  }
+  return { mode: "branch", base, head: head ?? DEFAULT_HEAD };
+}
 
 export default defineMetabaseCommand({
   meta: {
@@ -32,6 +61,7 @@ export default defineMetabaseCommand({
     "eidTranslation.translate",
     "lint.report",
     "transform.get",
+    "transform.list",
     "transformTest.list",
     "transformTest.run",
   ],
@@ -39,9 +69,19 @@ export default defineMetabaseCommand({
     ...formatFlags,
     ...profileFlag,
     ...connectionFlags,
-    base: { type: "string", description: "Ref the branch is compared against", required: true },
-    head: { type: "string", description: "Ref to check", default: "HEAD" },
-    repo: { type: "string", description: "Path inside the git work tree to check", default: "." },
+    all: {
+      type: "boolean",
+      description: "Check the whole instance, with no git: lint, then every transform test on it",
+      default: false,
+    },
+    base: { type: "string", description: "Ref the branch is compared against" },
+    head: { type: "string", description: `Ref to check (default: ${DEFAULT_HEAD})` },
+    repo: {
+      type: "string",
+      description:
+        "Path inside the git work tree to check; with --all, only where the run log goes",
+      default: ".",
+    },
     results: {
       type: "string",
       description:
@@ -64,28 +104,35 @@ export default defineMetabaseCommand({
   examples: [
     "mb ci run --base origin/main",
     "mb ci run --base origin/main --format text --results results.json",
+    "mb ci run --all",
   ],
   async run({ args, ctx, getClient }) {
     const maxRows = parseInteger(args["max-rows"], { name: "--max-rows", min: 0 });
-    const state = await runJob({
-      prepare: () =>
-        prepareBranchJob({
+    const scope = jobScope(args.all, args.base, args.head);
+    const lint = lintStage(async () => lintPort(await getClient()));
+    const connectUnit = async () => clientPort(await getClient());
+    const prepare = (): Promise<PreparedJob> => {
+      if (scope.mode === "all") {
+        return prepareInstanceJob({
           repo: args.repo,
-          base: args.base,
-          head: args.head,
-          stages: (plan) => {
-            const lint = lintStage(async () => lintPort(await getClient()));
-            if (plan.checked.length === 0) {
-              return [lint];
-            }
-            return [
-              lint,
-              unitStage(plan.checked, plan.untested, async () => clientPort(await getClient())),
-            ];
-          },
+          stages: [lint, instanceUnitStage(connectUnit)],
           runLog: args["run-log"],
-          signal: interruptSignal,
-        }),
+        });
+      }
+      return prepareBranchJob({
+        repo: args.repo,
+        base: scope.base,
+        head: scope.head,
+        stages: (plan) =>
+          plan.checked.length === 0
+            ? [lint]
+            : [lint, unitStage(plan.checked, plan.untested, connectUnit)],
+        runLog: args["run-log"],
+        signal: interruptSignal,
+      });
+    };
+    const state = await runJob({
+      prepare,
       job: randomUUID(),
       now: () => new Date(),
       write: ctx.format === "json" ? jsonLineWriter(process.stdout) : textEventWriter(maxRows),
