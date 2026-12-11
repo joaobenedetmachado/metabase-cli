@@ -1,10 +1,11 @@
 import { z } from "zod";
 
 import { LintEntity, type LintReport, LintResult } from "@metabase/client/domain/lint";
+import { CapabilityError } from "@metabase/client/version/capability-error";
 import { HttpError } from "@metabase/client/http/errors";
 
 import type { CheckOutcome, CiWarning, StageSkip, StageStop } from "./ci-events";
-import { connectStop, lookupStop, serverLacksEndpoint } from "./ci-unit";
+import { connectStop, lookupStop } from "./ci-unit";
 import { reportEntity, resultSeverity, resultsByEntity } from "./lint-report";
 
 // The check that stands for the whole report when no entity has a finding to carry one.
@@ -49,11 +50,19 @@ export function brokenRefChecks(report: LintReport, ms: number): CheckOutcome[] 
   );
 }
 
+function serverLacksReport(error: unknown): error is CapabilityError | HttpError {
+  if (error instanceof CapabilityError) {
+    return true;
+  }
+  return error instanceof HttpError && error.kind === "route-missing";
+}
+
 // Why the report could not be read, which ends the stage, or null for a config error, a bug or an
 // interrupt, which the caller rethrows. Only an admin can read the report, so any other identity is
-// a setup to fix. A server without the report skips the stage.
+// a setup to fix. A server without the report skips the stage: the server, not the CI setup, lacks
+// it, whether its version says so or it answers that the route does not exist.
 export function reportStop(error: unknown): StageStop | StageSkip | null {
-  if (serverLacksEndpoint(error)) {
+  if (serverLacksReport(error)) {
     return { skipped: { code: "ci.lint-unsupported", message: error.message } };
   }
   const connect = connectStop(error, "the lint report was not read");
