@@ -19,8 +19,14 @@ import {
   writeProfile,
   writeProfileWorktree,
 } from "../../core/auth/storage";
-import { verifyAndProbe, type VerifyFailure, type VerifyWhich } from "../../core/auth/verify";
+import {
+  verifyAndProbe,
+  type VerifyFailure,
+  type VerifyNetworkCause,
+  type VerifyWhich,
+} from "../../core/auth/verify";
 import { chosenWorktree, explicitProfileName, readEnvCredentials } from "../../core/config";
+import { networkCode } from "../../core/error-code";
 import { ProbedUser } from "../../core/auth/profile-record";
 import { ServerSummary, summarizeServer } from "../../core/auth/server-summary";
 import { OAUTH_CLIENT_NAME, USER_AGENT } from "../../core/user-agent";
@@ -29,6 +35,7 @@ import { promptPassword, promptSelect, promptText } from "../../output/prompt";
 import { renderSummary } from "../../output/render";
 import { EMPTY_CELL } from "../../output/table";
 import type { ResourceView } from "../../output/view";
+import { CodedConfigError, type ConfigErrorCode } from "../../runtime/coded-config-error";
 import { interruptSignal } from "../../runtime/interrupt";
 import { openBrowser } from "../../runtime/process";
 import { readInput, STDIN_ARG } from "../../runtime/input";
@@ -131,7 +138,8 @@ export default defineMetabaseCommand({
     }
 
     if (!process.stdin.isTTY) {
-      throw new ConfigError(
+      throw new CodedConfigError(
+        "usage.missing-argument",
         "interactive login requires a TTY; pass --api-key or set MB_API_KEY for non-interactive login",
       );
     }
@@ -183,7 +191,11 @@ async function probeOAuthSupport(url: string): Promise<OAuthServerMetadata | nul
     return await tryDiscoverMetadata(url, USER_AGENT);
   } catch (error) {
     if (error instanceof NetworkError || error instanceof TimeoutError) {
-      throw new ConfigError(`could not reach ${url}: ${errorMessage(error)}`);
+      const cause = error instanceof NetworkError ? error.kind : "timeout";
+      throw new CodedConfigError(
+        networkCauseCode(cause),
+        `could not reach ${url}: ${errorMessage(error)}`,
+      );
     }
     throw error;
   }
@@ -267,7 +279,10 @@ async function completeLogin(
   if (!result.ok) {
     await writeProbeFailure(profileName, { kind: result.kind, reason: result.message });
     await revokeUnsavedOAuthCredential(url, credential);
-    throw new ConfigError(formatVerifyFailureMessage(profileName, result));
+    throw new CodedConfigError(
+      verifyFailureCode(result),
+      formatVerifyFailureMessage(profileName, result),
+    );
   }
 
   await persistWithWarning(persist);
@@ -338,6 +353,24 @@ function formatVerifyFailureMessage(profileName: string, failure: VerifyFailure)
   return `verification failed (${which}): ${failure.message} — credentials were not saved for profile "${profileName}"`;
 }
 
+function verifyFailureCode(failure: VerifyFailure): ConfigErrorCode {
+  switch (failure.kind) {
+    case "auth": {
+      return "auth.rejected";
+    }
+    case "network": {
+      return networkCauseCode(failure.cause);
+    }
+    case "server": {
+      return "usage.invalid-value";
+    }
+  }
+}
+
+function networkCauseCode(cause: VerifyNetworkCause): ConfigErrorCode {
+  return cause === "timeout" ? "timeout" : networkCode(cause);
+}
+
 async function resolveLoginProfile(flagProfile: string | undefined): Promise<string> {
   const explicit = explicitProfileName(flagProfile);
   if (explicit !== null) {
@@ -406,7 +439,8 @@ async function apiKeyFromStdin(): Promise<string> {
 
 async function promptForUrl(): Promise<string> {
   if (!process.stdin.isTTY) {
-    throw new ConfigError(
+    throw new CodedConfigError(
+      "usage.missing-argument",
       "--url is required when stdin is not a TTY (cannot prompt interactively)",
     );
   }

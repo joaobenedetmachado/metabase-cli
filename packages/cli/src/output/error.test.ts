@@ -122,7 +122,13 @@ describe("reportError", () => {
     const expected =
       JSON.stringify({
         ok: false,
-        error: { category: "abort", message: "aborted", exitCode: 130 },
+        error: {
+          category: "abort",
+          code: "interrupted",
+          message: "aborted",
+          remedies: [],
+          exitCode: 130,
+        },
       }) + "\n";
     expect(streams.stderr).toBe(expected);
     expect(process.exitCode).toBe(130);
@@ -206,7 +212,9 @@ describe("reportError", () => {
         ok: false,
         error: {
           category: "capability",
+          code: "auth.profile-refreshed",
           message: `${refusal.message}\n${REFRESH_NOTE}`,
+          remedies: [],
           exitCode: 2,
           detail: refusal.developerDetail,
         },
@@ -252,10 +260,15 @@ describe("reportError", () => {
         ok: false,
         error: {
           category: "capability",
+          code: "server.version-too-old",
           message:
             "This operation requires Metabase v61+ (this server is v0.58.0). Upgrade Metabase to use it.\n" +
             "Or install an `@metabase/cli` release that targets this server.\n" +
             "If this server does support it, rerun with --skip-preflight; a server without it may ignore or rewrite what it does not support and answer without saying so.",
+          remedies: [
+            "Or install an `@metabase/cli` release that targets this server.",
+            "If this server does support it, rerun with --skip-preflight; a server without it may ignore or rewrite what it does not support and answer without saying so.",
+          ],
           exitCode: 2,
         },
       }) + "\n",
@@ -292,10 +305,12 @@ describe("reportError", () => {
         ok: false,
         error: {
           category: "http",
+          code: "server.route-missing",
           message:
             "This endpoint is not available on Metabase v0.58.7: GET /api/transform. " +
             "It may require a newer Metabase major version.\n" +
             "Run `mb auth list` to see this server's version.",
+          remedies: ["Run `mb auth list` to see this server's version."],
           exitCode: 1,
         },
       }) + "\n",
@@ -335,7 +350,9 @@ describe("reportError", () => {
         ok: false,
         error: {
           category: "http",
+          code: "http.client-error",
           message: "name: value must be a non-blank string.",
+          remedies: [],
           exitCode: 1,
           detail: {
             status: 400,
@@ -419,7 +436,13 @@ describe("reportError", () => {
     const expected =
       JSON.stringify({
         ok: false,
-        error: { category: "config", message: "missing TTY", exitCode: 2 },
+        error: {
+          category: "config",
+          code: "usage.invalid-value",
+          message: "missing TTY",
+          remedies: [],
+          exitCode: 2,
+        },
       }) + "\n";
     expect(streams.stderr).toBe(expected);
     expect(process.exitCode).toBe(2);
@@ -430,7 +453,13 @@ describe("reportError", () => {
     const expected =
       JSON.stringify({
         ok: false,
-        error: { category: "unknown", message: "boom", exitCode: 1 },
+        error: {
+          category: "unknown",
+          code: "internal",
+          message: "boom",
+          remedies: [],
+          exitCode: 1,
+        },
       }) + "\n";
     expect(streams.stderr).toBe(expected);
     expect(process.exitCode).toBe(1);
@@ -444,7 +473,9 @@ describe("reportError", () => {
         ok: false,
         error: {
           category: "unknown",
+          code: "internal",
           message: "boom",
+          remedies: [],
           exitCode: 1,
           detail: { originalMessage: "boom", stack: "trace" },
         },

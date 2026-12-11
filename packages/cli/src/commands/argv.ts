@@ -1,6 +1,5 @@
 import type { ArgsDef } from "citty";
 
-import { ConfigError } from "@metabase/client/errors";
 import {
   ARGUMENT_SEPARATOR,
   type FlagItem,
@@ -13,6 +12,7 @@ import {
   parseFlagToken,
   readArgv,
 } from "../runtime/citty";
+import { CodedConfigError } from "../runtime/coded-config-error";
 import { LIST_SEPARATOR } from "../runtime/csv";
 
 const BUILTIN_FLAGS: ReadonlyArray<string> = ["--help", "-h", "--version", "-v"];
@@ -90,14 +90,17 @@ interface ValueFlag {
 function readValueFlag(item: FlagItem, spellings: FlagSpellings): ValueFlag | null {
   const { flag, name } = item;
   if (flag === null) {
-    throw new ConfigError(`unknown flag: ${name}`);
+    throw new CodedConfigError("usage.unknown-flag", `unknown flag: ${name}`);
   }
   if (flag.takes === "nothing") {
     return null;
   }
   if (flag.negated) {
     const positive = `--${name.slice(NEGATION_PREFIX.length)}`;
-    throw new ConfigError(`${name}: ${positive} takes a value, so it cannot be negated`);
+    throw new CodedConfigError(
+      "usage.invalid-value",
+      `${name}: ${positive} takes a value, so it cannot be negated`,
+    );
   }
   return { name, flag, value: readFlagValue(item, spellings) };
 }
@@ -116,7 +119,10 @@ export function assertRequiredPositionals(rawArgs: readonly string[], argsDef: A
   }
   assertArgv(rawArgs, argsDef);
   const usage = declared.map(([name]) => `<${name}>`).join(" ");
-  throw new ConfigError(`missing argument: <${missing[0]}> (this command takes ${usage})`);
+  throw new CodedConfigError(
+    "usage.missing-argument",
+    `missing argument: <${missing[0]}> (this command takes ${usage})`,
+  );
 }
 
 function assertPositionalCount(positionals: readonly string[], argsDef: ArgsDef): void {
@@ -131,7 +137,7 @@ function assertPositionalCount(positionals: readonly string[], argsDef: ArgsDef)
     declared.length === 0
       ? "this command takes no positional arguments"
       : `this command takes ${declared.join(" ")}; quote an argument that contains spaces`;
-  throw new ConfigError(`unexpected argument: "${extra}" (${detail})`);
+  throw new CodedConfigError("usage.invalid-value", `unexpected argument: "${extra}" (${detail})`);
 }
 
 // Runs after every flag is read, so the joined spelling offered for a list flag holds only values
@@ -146,7 +152,10 @@ function assertEachGivenOnce(valueFlags: readonly ValueFlag[]): void {
     }
     const also = earlier.name === repeat.name ? "" : ` (also as ${earlier.name})`;
     const joined = joinedSpelling(repeat, valueFlags);
-    throw new ConfigError(`${repeat.name} is given more than once${also}; pass it once${joined}`);
+    throw new CodedConfigError(
+      "usage.conflicting-flags",
+      `${repeat.name} is given more than once${also}; pass it once${joined}`,
+    );
   }
 }
 
@@ -175,10 +184,11 @@ function quoteForShell(value: string): string {
 function readFlagValue(item: FlagItem, spellings: FlagSpellings): string {
   const { name, value, consumesNext } = item;
   if (value === null || (consumesNext && value === ARGUMENT_SEPARATOR)) {
-    throw new ConfigError(`${name} needs a value`);
+    throw new CodedConfigError("usage.missing-argument", `${name} needs a value`);
   }
   if (consumesNext && readsAsFlag(value, spellings)) {
-    throw new ConfigError(
+    throw new CodedConfigError(
+      "usage.missing-argument",
       `${name} needs a value, but the flag ${parseFlagToken(value, spellings).name} follows it; write ${name}=<value> for a value that starts with "-"`,
     );
   }

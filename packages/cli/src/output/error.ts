@@ -5,6 +5,7 @@ import {
   type RequirementFailure,
 } from "@metabase/client/version/capability-error";
 
+import { type ErrorCode, errorCodeFor } from "../core/error-code";
 import { ProfileRefreshedError } from "../core/profile-refreshed-error";
 import { consumeLegacyEnvWarnings, ENV_VERBOSE, readEnv } from "../core/env";
 import { PREFLIGHT_SKIP_REMEDY, warn } from "./notice";
@@ -55,7 +56,9 @@ export function exitCodeFor(category: ErrorCategory): number {
 
 interface JsonErrorPayload {
   category: ErrorCategory;
+  code: ErrorCode;
   message: string;
+  remedies: readonly string[];
   exitCode: number;
   detail?: unknown;
 }
@@ -89,8 +92,8 @@ function isVersionTooOld(detail: unknown): detail is RequirementFailure {
   );
 }
 
-// `kind` belongs to `HttpError` alone, which `src/output/` may not import; no other error in the
-// taxonomy carries the property, so reading it off the value is unambiguous.
+// `kind` is read off the value because `src/output/` may not import `HttpError`; the only other
+// error carrying the property, `NetworkError`, never takes this value.
 function isRouteMissing(handled: MetabaseError): boolean {
   return "kind" in handled && handled.kind === ROUTE_MISSING_KIND;
 }
@@ -136,9 +139,12 @@ function stderrPretty(): boolean {
 }
 
 function writeJsonError(handled: MetabaseError, exitCode: number, verbose: boolean): void {
+  const remedies = remediesFor(handled);
   const payload: JsonErrorPayload = {
     category: handled.category,
-    message: [handled.userMessage, ...remediesFor(handled)].join("\n"),
+    code: errorCodeFor(handled),
+    message: [handled.userMessage, ...remedies].join("\n"),
+    remedies,
     exitCode,
   };
   if (verbose && handled.developerDetail !== null) {

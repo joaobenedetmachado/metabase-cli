@@ -1,5 +1,3 @@
-import { ConfigError } from "@metabase/client/errors";
-
 import { readCachedServerProfile } from "../../core/auth/cached-server";
 import { resolveProfileName } from "../../core/config";
 import {
@@ -17,6 +15,7 @@ import { skillFilterNotices, UnavailableSkills, unfilteredFlag } from "../../out
 import { listEnvelopeSchemaWithExtras } from "../../output/types";
 import type { ResourceView } from "../../output/view";
 import { windowList } from "../../output/window";
+import { CodedConfigError } from "../../runtime/coded-config-error";
 import { parseCsv } from "../../runtime/csv";
 import type { CommonContext } from "../context";
 import { listFlags, outputFlags, profileFlag } from "../flags";
@@ -122,7 +121,10 @@ function pickSkills({ names, all }: PickSkillsArgs): SkillInfo[] {
   if (all) {
     return loadVisibleSkills();
   }
-  throw new ConfigError("provide a skill name (comma-separated for multiple) or --all");
+  throw new CodedConfigError(
+    "usage.missing-argument",
+    "provide a skill name (comma-separated for multiple) or --all",
+  );
 }
 
 function renderText(payloads: readonly SkillContent[], includeExtras: boolean): string {
