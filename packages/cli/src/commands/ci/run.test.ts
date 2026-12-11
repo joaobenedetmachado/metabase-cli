@@ -22,11 +22,16 @@ const stubbed = vi.hoisted((): StubbedState => ({ value: null, noStages: false }
 vi.mock("./job", async (importOriginal) => {
   const real = await importOriginal<typeof import("./job")>();
   return {
+    ...real,
     runJob: async (options: Parameters<typeof real.runJob>[0]) => {
       if (stubbed.value !== null) {
         return stubbed.value;
       }
-      return real.runJob(stubbed.noStages ? { ...options, stages: async () => [] } : options);
+      return real.runJob(
+        stubbed.noStages
+          ? { ...options, prepare: async () => ({ ...(await options.prepare()), stages: [] }) }
+          : options,
+      );
     },
   };
 });

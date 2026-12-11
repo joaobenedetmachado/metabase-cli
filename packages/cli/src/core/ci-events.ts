@@ -101,6 +101,7 @@ export type CiEvent = z.infer<typeof CiEvent>;
 type EnvelopeKey = keyof z.infer<typeof EventEnvelope>;
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
 export type CiEventBody = DistributiveOmit<CiEvent, EnvelopeKey>;
+export type JobStartBody = DistributiveOmit<z.infer<typeof JobStart>, EnvelopeKey | "type" | "v">;
 export type CheckOutcome = Omit<Extract<CiEventBody, { type: "check.result" }>, "type" | "stage">;
 
 export interface StageSkip {

@@ -9,7 +9,7 @@ import { interruptSignal } from "../../runtime/interrupt";
 import { connectionFlags, formatFlags, profileFlag } from "../flags";
 import { parseInteger } from "../parse-integer";
 import { defineMetabaseCommand } from "../runtime";
-import { runJob } from "./job";
+import { prepareBranchJob, runJob } from "./job";
 import { lintPort, lintStage } from "./lint-stage";
 import { clientPort, unitStage } from "./unit-stage";
 
@@ -68,26 +68,28 @@ export default defineMetabaseCommand({
   async run({ args, ctx, getClient }) {
     const maxRows = parseInteger(args["max-rows"], { name: "--max-rows", min: 0 });
     const state = await runJob({
-      repo: args.repo,
-      base: args.base,
-      head: args.head,
-      // Planning needs no server, so a bad ref never asks for one.
-      stages: async (plan) => {
-        const lint = lintStage(async () => lintPort(await getClient()));
-        if (plan.checked.length === 0) {
-          return [lint];
-        }
-        return [
-          lint,
-          unitStage(plan.checked, plan.untested, async () => clientPort(await getClient())),
-        ];
-      },
+      prepare: () =>
+        prepareBranchJob({
+          repo: args.repo,
+          base: args.base,
+          head: args.head,
+          stages: (plan) => {
+            const lint = lintStage(async () => lintPort(await getClient()));
+            if (plan.checked.length === 0) {
+              return [lint];
+            }
+            return [
+              lint,
+              unitStage(plan.checked, plan.untested, async () => clientPort(await getClient())),
+            ];
+          },
+          runLog: args["run-log"],
+          signal: interruptSignal,
+        }),
       job: randomUUID(),
       now: () => new Date(),
       write: ctx.format === "json" ? jsonLineWriter(process.stdout) : textEventWriter(maxRows),
       resultsPath: args.results ?? null,
-      runLog: args["run-log"],
-      signal: interruptSignal,
     });
     if (state !== "passed") {
       throw new FailedResultError(`ci job ${state}`);
