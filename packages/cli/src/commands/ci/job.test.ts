@@ -78,6 +78,7 @@ describe("runJob", () => {
         seq: 0,
         type: "job.start",
         v: 2,
+        mode: "branch",
         snapshot: { base, head },
         checked: [{ entity_id: TRANSFORM_ID, name: "Daily" }],
         warnings: [

@@ -119,8 +119,8 @@ describe("ci run: exit codes", () => {
 // The plan's part of `job.start`: the rest names the run, not what it found.
 function planOf(output: string) {
   const first = events(output)[0];
-  if (first?.type !== "job.start") {
-    throw new Error(`expected job.start first, got ${output}`);
+  if (first?.type !== "job.start" || first.mode !== "branch") {
+    throw new Error(`expected a branch job.start first, got ${output}`);
   }
   return { checked: first.checked, warnings: first.warnings };
 }

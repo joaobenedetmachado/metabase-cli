@@ -43,13 +43,23 @@ const EventEnvelope = z.object({
   at: z.iso.datetime(),
 });
 
-const JobStart = EventEnvelope.extend({
+const BranchJobStart = EventEnvelope.extend({
   type: z.literal("job.start"),
   v: z.literal(CI_EVENT_VERSION),
+  mode: z.literal("branch"),
   snapshot: Snapshot,
   checked: z.array(CheckedTransform),
   warnings: z.array(CiWarning),
 });
+
+const AllJobStart = EventEnvelope.extend({
+  type: z.literal("job.start"),
+  v: z.literal(CI_EVENT_VERSION),
+  mode: z.literal("all"),
+  warnings: z.array(CiWarning),
+});
+
+const JobStart = z.discriminatedUnion("mode", [BranchJobStart, AllJobStart]);
 
 const StageStart = EventEnvelope.extend({ type: z.literal("stage.start"), stage: StageName });
 

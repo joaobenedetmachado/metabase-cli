@@ -103,6 +103,7 @@ describe("ci e2e", () => {
         seq: 0,
         type: "job.start",
         v: 2,
+        mode: "branch",
         snapshot: { base, head: base },
         checked: [],
         warnings: [
@@ -321,6 +322,7 @@ describe.skipIf(unitSkipReason !== null)("ci e2e › unit stage", () => {
         {
           type: "job.start",
           v: 2,
+          mode: "branch",
           snapshot: { base, head },
           checked: [{ entity_id: entityId, name: "Order totals" }],
           warnings: [],

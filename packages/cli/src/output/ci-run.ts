@@ -15,6 +15,7 @@ import { lintResultLines } from "./lint";
 import { pluralize } from "./pluralize";
 import { printable } from "./table";
 
+type JobStart = Extract<CiEvent, { type: "job.start" }>;
 type CheckResult = Extract<CiEvent, { type: "check.result" }>;
 type StageEnd = Extract<CiEvent, { type: "stage.end" }>;
 type Cell = TransformTestRow[string];
@@ -49,9 +50,7 @@ const HttpFailureMessage = CheckMessage.extend({ status: z.number().int() });
 export function ciEventLines(event: CiEvent, maxRows: number): string[] {
   switch (event.type) {
     case "job.start": {
-      const checked = pluralize(event.checked.length, "transform", "transforms");
-      const head = `mb ci run  base ${shortSha(event.snapshot.base)}  head ${shortSha(event.snapshot.head)}  ${checked} checked`;
-      return [head, ...event.warnings.map((warning) => `⚠ ${warning.message}`)];
+      return [jobStartText(event), ...event.warnings.map((warning) => `⚠ ${warning.message}`)];
     }
     case "stage.start": {
       return [event.stage];
@@ -70,6 +69,14 @@ export function ciEventLines(event: CiEvent, maxRows: number): string[] {
       throw new InternalError(`ci event of no known type: ${JSON.stringify(unhandled)}`);
     }
   }
+}
+
+function jobStartText(event: JobStart): string {
+  if (event.mode === "all") {
+    return "mb ci run  all  whole instance";
+  }
+  const checked = pluralize(event.checked.length, "transform", "transforms");
+  return `mb ci run  base ${shortSha(event.snapshot.base)}  head ${shortSha(event.snapshot.head)}  ${checked} checked`;
 }
 
 function stageEndLines(event: StageEnd): string[] {

@@ -43,6 +43,7 @@ function jobStart(checked: number): CiEventBody {
   return {
     type: "job.start",
     v: 2,
+    mode: "branch",
     snapshot: { base: BASE, head: HEAD },
     checked: Array.from({ length: checked }, (_, index) => ({
       entity_id: `eid-${index}`,

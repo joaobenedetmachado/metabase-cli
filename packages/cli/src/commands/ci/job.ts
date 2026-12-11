@@ -93,6 +93,7 @@ export async function runJob(options: JobOptions): Promise<JobState> {
   emit({
     type: "job.start",
     v: CI_EVENT_VERSION,
+    mode: "branch",
     snapshot: plan.snapshot,
     checked: plan.checked,
     warnings: plan.warnings,
