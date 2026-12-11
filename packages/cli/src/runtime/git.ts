@@ -77,11 +77,16 @@ export async function repositoryRoot(repo: string, signal: AbortSignal): Promise
 // A work tree keeps a `.git` folder at its root; a linked worktree or a submodule keeps a `.git` file.
 const GIT_ENTRY = ".git";
 
+// A path through a file, such as `README.md/x`, names nothing, but stat answers ENOTDIR, not ENOENT.
+function isThroughFileError(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ENOTDIR";
+}
+
 async function isFolder(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isDirectory();
   } catch (error) {
-    if (isFileNotFoundError(error)) {
+    if (isFileNotFoundError(error) || isThroughFileError(error)) {
       return false;
     }
     throw error;
